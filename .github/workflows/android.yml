@@ -24,18 +24,33 @@ jobs:
 
       - name: Extract project
         run: |
-          unzip -o ECLIPSE_AWAKENING_SYSTEM_GITHUB_BUILD.zip
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Project ZIP not found"
+            ls -la
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+          PROJECT_DIR=$(find extracted -type f -name settings.gradle -print -quit | xargs dirname)
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "settings.gradle not found"
+            find extracted -maxdepth 4 -type f
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found: $PROJECT_DIR"
 
       - name: Find Android SDK
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME}" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> $GITHUB_ENV
+          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
           if [ -z "$SDKMANAGER" ]; then
             echo "sdkmanager not found"
             exit 1
           fi
-          echo "$(dirname "$SDKMANAGER")" >> $GITHUB_PATH
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
@@ -45,10 +60,12 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build APK
-        run: gradle -p EclipseAndroidProject :app:assembleDebug
+        run: |
+          gradle -p "$PROJECT_DIR" :app:assembleDebug
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" ./app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ECLIPSE-AWAKENING-SYSTEM-APK
-          path: EclipseAndroidProject/app/build/outputs/apk/debug/app-debug.apk
+          path: app-debug.apk
