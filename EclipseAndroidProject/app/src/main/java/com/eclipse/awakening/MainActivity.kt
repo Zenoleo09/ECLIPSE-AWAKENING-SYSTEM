@@ -10,71 +10,124 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.GeolocationPermissions
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 
 class MainActivity : Activity() {
-    private lateinit var web: WebView
-    private val permissionRequest = 410
+    private lateinit var webView: WebView
+    private val permissionRequestCode = 4102
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.setGeolocationEnabled(true)
-        web.webViewClient = WebViewClient()
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onGeolocationPermissionsShowPrompt(
-                origin: String,
-                callback: GeolocationPermissions.Callback
-            ) {
-                callback.invoke(origin, true, false)
-            }
-        }
-        web.addJavascriptInterface(NativeSteps(), "NativeSteps")
-        setContentView(web)
-        web.loadUrl("file:///android_asset/index.html")
-        requestSensorPermissions()
+
+        webView = WebView(this)
+        setContentView(webView)
+
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.allowFileAccess = true
+        webView.webChromeClient = WebChromeClient()
+        webView.webViewClient = WebViewClient()
+        webView.addJavascriptInterface(RunBridge(), "AndroidRun")
+
+        webView.loadUrl("file:///android_asset/index.html")
+        requestRunPermissions()
     }
 
-    private fun requestSensorPermissions() {
-        val needed = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= 29 &&
-            checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(Manifest.permission.ACTIVITY_RECOGNITION)
-        }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+    private fun requestRunPermissions() {
+        val needed = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (Build.VERSION.SDK_INT >= 33) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), permissionRequest)
-        else startStepService()
+
+        val missing = needed.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+
+        if (missing.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toTypedArray(), permissionRequestCode)
+        }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == permissionRequest) {
-            if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
-                startStepService()
-            } else {
-                Toast.makeText(this, "걸음 수 자동 기록을 사용하려면 신체 활동 권한이 필요합니다.", Toast.LENGTH_LONG).show()
+        if (requestCode == permissionRequestCode) {
+            val locationGranted =
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED
+
+            if (!locationGranted) {
+                Toast.makeText(this, "달리기를 측정하려면 위치 권한이 필요합니다.", Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    private fun startStepService() {
-        val intent = Intent(this, StepCounterService::class.java)
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-    }
-
-    inner class NativeSteps {
+    inner class RunBridge {
         @JavascriptInterface
-        fun getTodaySteps(): Int = getSharedPreferences("eclipse_steps", MODE_PRIVATE).getInt("today_steps", 0)
+        fun startGpsTracking() {
+            runOnUiThread {
+                val fineGranted = ContextCompat.checkSelfPermission(
+                    this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                val coarseGranted = ContextCompat.checkSelfPermission(
+                    this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+
+                if (!fineGranted && !coarseGranted) {
+                    requestRunPermissions()
+                    Toast.makeText(this@MainActivity, "위치 권한을 먼저 허용해 주세요.", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+
+                val intent = Intent(this@MainActivity, StepCounterService::class.java).apply {
+                    action = StepCounterService.ACTION_START_GPS
+                }
+                ContextCompat.startForegroundService(this@MainActivity, intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun stopGpsTracking() {
+            val intent = Intent(this@MainActivity, StepCounterService::class.java).apply {
+                action = StepCounterService.ACTION_STOP_GPS
+            }
+            startService(intent)
+        }
+
+        @JavascriptInterface
+        fun getRunData(): String {
+            val prefs = getSharedPreferences(StepCounterService.PREFS_NAME, MODE_PRIVATE)
+            val running = prefs.getBoolean("gps_running", false)
+            val distance = prefs.getFloat("distance_meters", 0f).toDouble()
+            val duration = prefs.getLong("duration_seconds", 0L)
+            val points = prefs.getInt("gps_points", 0)
+            return """{"running":$running,"distanceMeters":$distance,"durationSeconds":$duration,"points":$points}"""
+        }
+
+        @JavascriptInterface
+        fun isGpsAvailable(): Boolean {
+            return ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        }
     }
 
     override fun onDestroy() {
-        web.destroy()
+        webView.removeJavascriptInterface("AndroidRun")
+        webView.destroy()
         super.onDestroy()
     }
 }
