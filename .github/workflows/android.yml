@@ -1,3 +1,4 @@
+
 name: ECLIPSE AWAKENING SYSTEM APK
 
 on:
@@ -22,12 +23,21 @@ jobs:
           java-version: '17'
 
       - name: Extract project
-        run: unzip -o ECLIPSE_AWAKENING_SYSTEM_GITHUB_BUILD.zip
-
-      - name: Install Android SDK
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          unzip -o ECLIPSE_AWAKENING_SYSTEM_GITHUB_BUILD.zip
+
+      - name: Find Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME}" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> $GITHUB_ENV
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found"
+            exit 1
+          fi
+          echo "$(dirname "$SDKMANAGER")" >> $GITHUB_PATH
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
