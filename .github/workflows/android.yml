@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'EclipseAndroidProject/**'
+      - '**'
       - '.github/workflows/android.yml'
 
 jobs:
@@ -21,13 +21,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Extract project
+        run: unzip -o ECLIPSE_AWAKENING_SYSTEM_GITHUB_BUILD.zip
+
+      - name: Install Android SDK
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
 
       - name: Build APK
         run: gradle -p EclipseAndroidProject :app:assembleDebug
