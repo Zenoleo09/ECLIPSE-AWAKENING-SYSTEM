@@ -22,35 +22,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extract project
+      - name: Find project
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found"
+          if [ -f "EclipseAndroidProject/settings.gradle" ]; then
+            echo "PROJECT_DIR=EclipseAndroidProject" >> "$GITHUB_ENV"
+          else
+            echo "Project folder not found"
             ls -la
             exit 1
           fi
-          mkdir -p extracted
-          unzip -o "$ZIP_FILE" -d extracted
-          PROJECT_DIR=$(find extracted -type f -name settings.gradle -print -quit | xargs dirname)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "settings.gradle not found"
-            find extracted -maxdepth 4 -type f
-            exit 1
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found: $PROJECT_DIR"
 
-      - name: Find Android SDK
+      - name: Set up Android SDK
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
           if [ -z "$SDKMANAGER" ]; then
             echo "sdkmanager not found"
             exit 1
           fi
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
@@ -69,3 +57,4 @@ jobs:
         with:
           name: ECLIPSE-AWAKENING-SYSTEM-APK
           path: app-debug.apk
+
