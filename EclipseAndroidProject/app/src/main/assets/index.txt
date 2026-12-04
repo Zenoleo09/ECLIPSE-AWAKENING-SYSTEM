@@ -22,6 +22,19 @@ button,input{font:inherit}button{cursor:pointer;color:inherit}.app{max-width:520
 .nav button{background:transparent;border:1px solid transparent;border-radius:9px;padding:8px 2px;color:#7e9abb;font-size:10px}.nav button.active{color:#a9ddff;border-color:#2d78cf;background:#0b2343;box-shadow:0 0 12px #147bff33}.nav strong{display:block;font-size:17px;margin-bottom:3px}
 .page{display:none}.page.active{display:block}.notice{font-size:10px;color:#8ba8c9;line-height:1.55}.achievement{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #17375b}.medal{width:35px;height:35px;border:1px solid #2e75c9;border-radius:9px;display:grid;place-items:center;color:#8bd7ff;font-size:17px}.locked{opacity:.45}.chart{display:flex;align-items:end;gap:7px;height:115px;padding:12px 4px 0;border-bottom:1px solid #24466c}.barwrap{flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:end;gap:5px}.bar{background:linear-gradient(#69d5ff,#176bdb);border-radius:4px 4px 0 0;min-height:2px;box-shadow:0 0 9px #188bff44}.barlabel{font-size:9px;color:#8ba8c9}.field{width:100%;background:#020a18;border:1px solid #28558a;border-radius:7px;padding:9px;color:white}
 @media(min-width:520px){.app{padding-top:24px}}
+
+/* 하단 메뉴 안전 영역 보정 */
+body {
+    padding-bottom: 0 !important;
+}
+
+#bottomNav,
+.bottom-nav,
+.bottom-navigation {
+    bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+}
+
 </style>
 </head>
 <body>
