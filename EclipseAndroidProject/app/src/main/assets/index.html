@@ -22,6 +22,19 @@ button,input{font:inherit}button{cursor:pointer;color:inherit}.app{max-width:520
 .nav button{background:transparent;border:1px solid transparent;border-radius:9px;padding:8px 2px;color:#7e9abb;font-size:10px}.nav button.active{color:#a9ddff;border-color:#2d78cf;background:#0b2343;box-shadow:0 0 12px #147bff33}.nav strong{display:block;font-size:17px;margin-bottom:3px}
 .page{display:none}.page.active{display:block}.notice{font-size:10px;color:#8ba8c9;line-height:1.55}.achievement{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #17375b}.medal{width:35px;height:35px;border:1px solid #2e75c9;border-radius:9px;display:grid;place-items:center;color:#8bd7ff;font-size:17px}.locked{opacity:.45}.chart{display:flex;align-items:end;gap:7px;height:115px;padding:12px 4px 0;border-bottom:1px solid #24466c}.barwrap{flex:1;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:end;gap:5px}.bar{background:linear-gradient(#69d5ff,#176bdb);border-radius:4px 4px 0 0;min-height:2px;box-shadow:0 0 9px #188bff44}.barlabel{font-size:9px;color:#8ba8c9}.field{width:100%;background:#020a18;border:1px solid #28558a;border-radius:7px;padding:9px;color:white}
 @media(min-width:520px){.app{padding-top:24px}}
+
+/* 하단 메뉴 안전 영역 보정 */
+body {
+    padding-bottom: 0 !important;
+}
+
+#bottomNav,
+.bottom-nav,
+.bottom-navigation {
+    bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+}
+
 </style>
 </head>
 <body>
@@ -113,9 +126,124 @@ $("startStudy").onclick=startTimer;$("pauseStudy").onclick=pauseTimer;$("resetSt
 function setQuest(i,v){if(i>2)return;let next=Math.max(0,Math.min(goals[i],Math.floor(Number(v)||0)));let diff=next-data.daily.quest[i];data.daily.quest[i]=next;data.exerciseTotals[exerciseKeys[i]]=Math.max(0,(Number(data.exerciseTotals[exerciseKeys[i]])||0)+diff);save();render()}
 function adjustQuest(i,delta){setQuest(i,data.daily.quest[i]+delta)}
 function questHTML(i){let q=i===3?Math.min(goals[i],data.daily.run):data.daily.quest[i];let controls=i===3?`<div class="quest-meta">GPS 측정 또는 아래에서 거리 직접 입력</div>`:`<div class="row"><span class="quest-meta">횟수 입력 / 버튼 조절</span><div class="counter"><button class="stepbtn" type="button" data-minus="${i}" aria-label="1 감소">−</button><input type="number" min="0" max="${goals[i]}" step="1" value="${q}" data-q="${i}"><button class="stepbtn" type="button" data-plus="${i}" aria-label="1 증가">＋</button><span class="small muted">회</span></div></div>`;return `<div class="quest"><div class="row"><div class="quest-name">${names[i]}</div><span class="tag">${q}/${goals[i]}${i===3?" km":"회"}</span></div><div class="progress"><div class="fill" style="width:${Math.min(100,q/goals[i]*100)}%"></div></div>${controls}</div>`}
-function drawQuests(){let html=goals.map((_,i)=>questHTML(i)).join("");$("questList").innerHTML=html;$("homeQuestList").innerHTML=goals.map((_,i)=>`<div class="row" style="padding:6px 0;border-bottom:1px solid #153253"><span class="small">${names[i]}</span><span class="small">${i===3?Math.min(10,data.daily.run).toFixed(1):data.daily.quest[i]} / ${goals[i]}${i===3?"km":"회"}</span></div>`).join("");document.querySelectorAll("[data-q]").forEach(el=>el.onchange=()=>setQuest(+el.dataset.q,el.value));document.querySelectorAll("[data-minus]").forEach(el=>el.onclick=()=>adjustQuest(+el.dataset.minus,-1));document.querySelectorAll("[data-plus]").forEach(el=>el.onclick=()=>adjustQuest(+el.dataset.plus,1));let done=data.daily.quest.slice(0,3).every((v,i)=>v>=goals[i])&&data.daily.run>=goals[3];$("claimQuest").disabled=!done||data.daily.claimed;$("claimQuest").textContent=data.daily.claimed?"보상 수령 완료":"퀘스트 보상 수령"}
-$("claimQuest").onclick=()=>{if(data.daily.claimed||!data.daily.quest.slice(0,3).every((v,i)=>v>=goals[i])||data.daily.run<goals[3])return;data.daily.claimed=true;data.questCompletions++;data.str+=2;data.vit+=2;gainXP(250)};
-function addRun(km){if(!(km>0)||!Number.isFinite(km))return;data.daily.run+=km;data.totalRun+=km;data.daily.quest[3]=Math.min(10,data.daily.run);save();render()}
+
+let nativeRun = false;
+let nativeSyncedMeters = 0;
+let nativePoll = null;
+
+function syncNativeRun() {
+    if (!nativeRun || !window.AndroidRun) return;
+
+    try {
+        const run = JSON.parse(AndroidRun.getRunData());
+        const meters = Number(run.distanceMeters) || 0;
+        const diff = meters - nativeSyncedMeters;
+
+        if (diff > 0) {
+            addRun(diff / 1000);
+        }
+
+        nativeSyncedMeters = meters;
+
+        $("gpsStatus").textContent = run.running
+            ? "백그라운드 GPS 기록 중"
+            : "GPS 대기";
+    } catch (e) {
+        console.log("GPS 동기화 오류", e);
+    }
+}
+
+function gpsStart() {
+    if (window.AndroidRun) {
+        if (!AndroidRun.isGpsAvailable()) {
+            alert("위치 권한을 허용해 주세요.");
+            return;
+        }
+
+        nativeRun = true;
+        nativeSyncedMeters = 0;
+
+        AndroidRun.startGpsTracking();
+
+        $("gpsStatus").textContent = "GPS 시작 중";
+        $("gpsStart").disabled = true;
+        $("gpsStop").disabled = false;
+
+        clearInterval(nativePoll);
+        nativePoll = setInterval(syncNativeRun, 2000);
+        setTimeout(syncNativeRun, 1000);
+        return;
+    }
+
+    if (!navigator.geolocation) {
+        alert("이 브라우저는 GPS를 지원하지 않습니다.");
+        return;
+    }
+
+    if (!window.isSecureContext) {
+        alert("GPS는 HTTPS 환경에서만 사용할 수 있습니다.");
+        return;
+    }
+
+    if (watchId !== null) return;
+
+    watchId = navigator.geolocation.watchPosition(p => {
+        if (lastPos) {
+            let R = 6371;
+            let rad = x => x * Math.PI / 180;
+            let lat1 = rad(lastPos.latitude);
+            let lat2 = rad(p.coords.latitude);
+            let dlat = lat2 - lat1;
+            let dlon = rad(p.coords.longitude - lastPos.longitude);
+            let a = Math.sin(dlat / 2) ** 2 +
+                Math.cos(lat1) * Math.cos(lat2) *
+                Math.sin(dlon / 2) ** 2;
+            let km = 2 * R * Math.asin(Math.sqrt(a));
+
+            if (km >= 0.005 && km <= 0.2) addRun(km);
+        }
+
+        lastPos = p.coords;
+        $("gpsStatus").textContent = "GPS 기록 중";
+        $("gpsStart").disabled = true;
+        $("gpsStop").disabled = false;
+    }, e => {
+        alert("GPS 오류: " + e.message);
+        gpsStop();
+    }, {
+        enableHighAccuracy: true,
+        maximumAge: 1000,
+        timeout: 10000
+    });
+}
+
+function gpsStop() {
+    if (nativeRun && window.AndroidRun) {
+        AndroidRun.stopGpsTracking();
+        syncNativeRun();
+        nativeRun = false;
+        clearInterval(nativePoll);
+        nativePoll = null;
+    } else {
+        if (watchId !== null) {
+            navigator.geolocation.clearWatch(watchId);
+        }
+        watchId = null;
+        lastPos = null;
+    }
+
+    $("gpsStatus").textContent = "GPS 대기";
+    $("gpsStart").disabled = false;
+    $("gpsStop").disabled = true;
+}
+
+$("gpsStart").onclick = gpsStart;
+$("gpsStop").onclick = gpsStop;
+
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) syncNativeRun();
+});
+
 $("addKm").onclick=()=>{let v=Number($("manualKm").value);if(v>0){addRun(v);$("manualKm").value=""}};
 function gpsStart(){if(!navigator.geolocation){alert("이 브라우저는 GPS를 지원하지 않습니다.");return}if(!window.isSecureContext){alert("GPS는 HTTPS 환경에서만 사용할 수 있습니다.");return}if(watchId!==null)return;watchId=navigator.geolocation.watchPosition(p=>{if(lastPos){let R=6371,rad=x=>x*Math.PI/180,lat1=rad(lastPos.latitude),lat2=rad(p.coords.latitude),dlat=lat2-lat1,dlon=rad(p.coords.longitude-lastPos.longitude),a=Math.sin(dlat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dlon/2)**2;let km=2*R*Math.asin(Math.sqrt(a));if(km>=.005&&km<=.2)addRun(km)}lastPos=p.coords;$("gpsStatus").textContent="GPS 기록 중";$("gpsStart").disabled=true;$("gpsStop").disabled=false},e=>{alert("GPS 오류: "+e.message);gpsStop()},{enableHighAccuracy:true,maximumAge:1000,timeout:10000})}
 function gpsStop(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;lastPos=null;$("gpsStatus").textContent="GPS 대기";$("gpsStart").disabled=false;$("gpsStop").disabled=true}
